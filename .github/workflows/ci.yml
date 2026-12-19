@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.11.6'
+          python-version: '3.12'
+          enable-cache: false
+      - name: Check Python syntax and common errors
+        shell: bash
+        run: |
+          git ls-files -z '*.py' | xargs -0 uvx ruff==0.17.8 check --isolated --target-version py312 --select E9,F63,F7,F82 --
+      - name: Install Python dependencies
+        run: |
+          uv venv --python 3.12
+          uv pip install -e '.[dev]'
+      - name: Audit installed dependencies
+        run: |
+          uv pip freeze --exclude-editable > "$RUNNER_TEMP/installed.txt"
+          uvx pip-audit==2.10.1 --disable-pip --no-deps --progress-spinner off -r "$RUNNER_TEMP/installed.txt"
+      - name: Test graph logic and CLI
+        run: |
+          .venv/bin/python -m pytest -q
+          .venv/bin/workgraph --help
