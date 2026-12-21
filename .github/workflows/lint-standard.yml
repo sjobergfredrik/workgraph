@@ -1,0 +1,40 @@
+name: Lint standard
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-standard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-standard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install isolated lint tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m venv tools
+          tools/bin/pip install --disable-pip-version-check --no-deps ruff==0.17.8 shellcheck-py==0.11.0.1
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+          tar -xzf actionlint.tar.gz -C tools/bin actionlint
+          echo "$PWD/tools/bin" >> "$GITHUB_PATH"
+      - name: Check GitHub Actions and embedded shell
+        run: actionlint -pyflakes=
+      - name: Reject new findings relative to the first parent
+        run: |
+          if { git ls-tree -r --name-only HEAD; git ls-tree -r --name-only HEAD^1; } | grep -E '\.[cm]?[jt]sx?$' >/dev/null; then
+            (cd "$RUNNER_TEMP/tools" && npm install --ignore-scripts --no-audit --no-fund oxlint@1.98.0)
+            export PATH="$RUNNER_TEMP/tools/node_modules/.bin:$PATH"
+          fi
+          python3 -I .github/lint.py HEAD^1 py311
